@@ -1,0 +1,154 @@
+locals {
+  bucket_name      = coalesce(var.bucket_name, var.name)
+  oac_name         = coalesce(var.origin_access_control_name, var.name)
+  comment          = coalesce(var.comment, var.name)
+  s3_origin_id     = aws_s3_bucket.frontend.id
+  s3_origin_domain = var.use_bucket_regional_domain_name ? aws_s3_bucket.frontend.bucket_regional_domain_name : aws_s3_bucket.frontend.bucket_domain_name
+}
+
+####################
+######## S3 ########
+####################
+
+resource "aws_s3_bucket" "frontend" {
+  bucket = local.bucket_name
+
+  tags = merge(var.tags, {
+    "Name" = local.bucket_name
+  })
+}
+
+resource "aws_s3_bucket_ownership_controls" "frontend" {
+  bucket = aws_s3_bucket.frontend.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_website_configuration" "frontend" {
+  bucket = aws_s3_bucket.frontend.bucket
+
+  index_document {
+    suffix = var.website_index_document
+  }
+
+  error_document {
+    key = var.website_error_document
+  }
+}
+
+resource "aws_s3_bucket_policy" "frontend" {
+  bucket = aws_s3_bucket.frontend.id
+  policy = jsonencode({
+    Version = "2008-10-17"
+    Id      = "PolicyForCloudFrontPrivateContent"
+    Statement = [
+      {
+        Sid       = "AllowCloudFrontServicePrincipal"
+        Effect    = "Allow"
+        Principal = { Service = "cloudfront.amazonaws.com" }
+        Action    = "s3:GetObject"
+        Resource  = "${aws_s3_bucket.frontend.arn}/*"
+        Condition = {
+          StringEquals = {
+            "AWS:SourceArn" = aws_cloudfront_distribution.frontend.arn
+          }
+        }
+      }
+    ]
+  })
+}
+
+############################
+######## CLOUDFRONT ########
+############################
+
+resource "aws_cloudfront_origin_access_control" "frontend" {
+  name                              = local.oac_name
+  description                       = local.oac_name
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+resource "aws_cloudfront_distribution" "frontend" {
+  origin {
+    domain_name              = local.s3_origin_domain
+    origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
+    origin_id                = local.s3_origin_id
+  }
+
+  dynamic "origin" {
+    for_each = { for o in var.custom_origins : o.origin_id => o }
+    content {
+      domain_name = origin.value.domain_name
+      origin_id   = origin.value.origin_id
+      custom_origin_config {
+        http_port              = origin.value.http_port
+        https_port             = origin.value.https_port
+        origin_protocol_policy = origin.value.origin_protocol_policy
+        origin_ssl_protocols   = origin.value.origin_ssl_protocols
+      }
+    }
+  }
+
+  enabled             = var.enabled
+  is_ipv6_enabled     = var.is_ipv6_enabled
+  comment             = local.comment
+  default_root_object = var.default_root_object
+  aliases             = var.aliases
+  price_class         = var.price_class
+
+  default_cache_behavior {
+    allowed_methods        = var.default_cache_behavior.allowed_methods
+    cached_methods         = var.default_cache_behavior.cached_methods
+    target_origin_id       = local.s3_origin_id
+    cache_policy_id        = var.default_cache_behavior.cache_policy_id
+    compress               = var.default_cache_behavior.compress
+    viewer_protocol_policy = var.default_cache_behavior.viewer_protocol_policy
+  }
+
+  dynamic "ordered_cache_behavior" {
+    for_each = var.ordered_cache_behaviors
+    content {
+      path_pattern             = ordered_cache_behavior.value.path_pattern
+      target_origin_id         = ordered_cache_behavior.value.target_origin_id
+      allowed_methods          = ordered_cache_behavior.value.allowed_methods
+      cached_methods           = ordered_cache_behavior.value.cached_methods
+      cache_policy_id          = ordered_cache_behavior.value.cache_policy_id
+      origin_request_policy_id = ordered_cache_behavior.value.origin_request_policy_id
+      compress                 = ordered_cache_behavior.value.compress
+      viewer_protocol_policy   = ordered_cache_behavior.value.viewer_protocol_policy
+    }
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = var.geo_restriction.restriction_type
+      locations        = var.geo_restriction.locations
+    }
+  }
+
+  # Because CloudFront can only access files that exist in the bucket, and a
+  # nonexisting object request returns 403, a custom error page returns
+  # index.html with a 200 status code so the SPA router can do its job.
+  dynamic "custom_error_response" {
+    for_each = var.custom_error_responses
+    content {
+      error_code            = custom_error_response.value.error_code
+      response_code         = custom_error_response.value.response_code
+      response_page_path    = custom_error_response.value.response_page_path
+      error_caching_min_ttl = custom_error_response.value.error_caching_min_ttl
+    }
+  }
+
+  viewer_certificate {
+    cloudfront_default_certificate = false
+    acm_certificate_arn            = var.acm_certificate_arn
+    ssl_support_method             = "sni-only"
+  }
+
+  tags = merge(var.tags, {
+    "Name" = var.name
+  })
+}
