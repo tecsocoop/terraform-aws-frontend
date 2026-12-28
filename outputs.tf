@@ -57,6 +57,6 @@ output "access_logs_delivery_arn" {
 }
 
 output "access_logs_s3_path" {
-  description = "Configured S3 suffix path for CloudFront access logs, or null when access logging is disabled"
+  description = "Configured S3 object path template for CloudFront access logs, or null when access logging is disabled"
   value       = local.access_logs_path
 }

@@ -181,11 +181,19 @@ variable "access_logs" {
 
   validation {
     condition = var.access_logs == null ? true : (
-      var.access_logs.manage_bucket_lifecycle && var.access_logs.path != null ?
-      !startswith(trim(var.access_logs.path, "/"), "{") :
-      true
+      var.access_logs.path == null ? true :
+      !startswith(trim(var.access_logs.path, "/"), "{")
     )
-    error_message = "access_logs.path must start with a static prefix when manage_bucket_lifecycle is true."
+    error_message = "access_logs.path must start with a static destination prefix."
+  }
+
+  validation {
+    condition = var.access_logs == null ? true : (
+      var.access_logs.path == null ? true : can(
+        regex("\\{(DistributionId|distributionid|yyyy|MM|dd|HH|accountid)\\}", var.access_logs.path)
+      )
+    )
+    error_message = "access_logs.path must include at least one supported CloudFront partition variable."
   }
 
   validation {

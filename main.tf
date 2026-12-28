@@ -5,14 +5,16 @@ locals {
   s3_origin_id     = aws_s3_bucket.frontend.id
   s3_origin_domain = var.use_bucket_regional_domain_name ? aws_s3_bucket.frontend.bucket_regional_domain_name : aws_s3_bucket.frontend.bucket_domain_name
 
-  access_logs_enabled          = var.access_logs != null
-  manage_access_logs_lifecycle = local.access_logs_enabled ? var.access_logs.manage_bucket_lifecycle : false
-  access_logs_bucket_arn       = local.access_logs_enabled ? var.access_logs.bucket_arn : null
-  access_logs_bucket_name      = local.access_logs_enabled ? split(":::", local.access_logs_bucket_arn)[1] : null
-  access_logs_output_format    = local.access_logs_enabled ? var.access_logs.output_format : null
-  access_logs_retention_days   = local.access_logs_enabled ? var.access_logs.retention_days : null
-  access_logs_path             = local.access_logs_enabled ? trim(coalesce(var.access_logs.path, "frontends/${var.name}/{yyyy}/{MM}/{dd}/{HH}"), "/") : null
-  access_logs_static_path      = local.access_logs_enabled ? trimsuffix(split("{", local.access_logs_path)[0], "/") : null
+  access_logs_enabled            = var.access_logs != null
+  manage_access_logs_lifecycle   = local.access_logs_enabled ? var.access_logs.manage_bucket_lifecycle : false
+  access_logs_bucket_arn         = local.access_logs_enabled ? var.access_logs.bucket_arn : null
+  access_logs_bucket_name        = local.access_logs_enabled ? split(":::", local.access_logs_bucket_arn)[1] : null
+  access_logs_output_format      = local.access_logs_enabled ? var.access_logs.output_format : null
+  access_logs_retention_days     = local.access_logs_enabled ? var.access_logs.retention_days : null
+  access_logs_path               = local.access_logs_enabled ? trim(coalesce(var.access_logs.path, "frontends/${var.name}/{yyyy}/{MM}/{dd}/{HH}"), "/") : null
+  access_logs_destination_prefix = local.access_logs_enabled ? trimsuffix(split("{", local.access_logs_path)[0], "/") : null
+  access_logs_suffix_path        = local.access_logs_enabled ? trim(trimprefix(local.access_logs_path, local.access_logs_destination_prefix), "/") : null
+  access_logs_destination_arn    = local.access_logs_enabled ? "${local.access_logs_bucket_arn}/${local.access_logs_destination_prefix}" : null
 }
 
 ####################
@@ -178,10 +180,6 @@ resource "aws_cloudfront_distribution" "frontend" {
 ######## CLOUDFRONT ACCESS LOGS ########
 ########################################
 
-data "aws_caller_identity" "current" {
-  count = local.manage_access_logs_lifecycle ? 1 : 0
-}
-
 resource "aws_cloudwatch_log_delivery_source" "cloudfront_access_logs" {
   count = local.access_logs_enabled ? 1 : 0
 
@@ -199,7 +197,7 @@ resource "aws_cloudwatch_log_delivery_destination" "cloudfront_access_logs" {
   output_format = local.access_logs_output_format
 
   delivery_destination_configuration {
-    destination_resource_arn = local.access_logs_bucket_arn
+    destination_resource_arn = local.access_logs_destination_arn
   }
 
   tags = var.tags
@@ -213,7 +211,7 @@ resource "aws_cloudwatch_log_delivery" "cloudfront_access_logs" {
 
   s3_delivery_configuration {
     enable_hive_compatible_path = false
-    suffix_path                 = local.access_logs_path
+    suffix_path                 = local.access_logs_suffix_path
   }
 
   tags = var.tags
@@ -229,7 +227,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "cloudfront_access_logs" {
     status = "Enabled"
 
     filter {
-      prefix = "AWSLogs/${data.aws_caller_identity.current[0].account_id}/CloudFront/${local.access_logs_static_path}/"
+      prefix = "${local.access_logs_destination_prefix}/"
     }
 
     expiration {

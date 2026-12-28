@@ -59,18 +59,24 @@ AWS provider passed to this module must use that region when access logging is
 enabled.
 
 The default path is partitioned by distribution name, year, month, day, and
-hour:
+hour directly from the bucket root:
 
 ```text
-AWSLogs/<account-id>/CloudFront/frontends/<name>/<yyyy>/<MM>/<dd>/<HH>/
+frontends/<name>/<yyyy>/<MM>/<dd>/<HH>/
 ```
 
 The main usage example overrides it with a per-environment and per-distribution
 path grouped by month and day:
 
 ```text
-AWSLogs/<account-id>/CloudFront/dev/<distributionid>/<MM>/<dd>/
+dev/<distributionid>/<MM>/<dd>/
 ```
+
+The module uses the static portion before the first partition variable as the
+S3 destination prefix. For example, `dev` is the destination prefix and
+`{distributionid}/{MM}/{dd}` is the delivery suffix path. CloudFront standard
+logging v2 replaces the AWS-managed `AWSLogs/<account-id>/CloudFront` path when
+a destination prefix is configured.
 
 CloudFront can deliver several files per hour, depending on traffic. Files are
 usually delivered within one hour, but individual entries can be delayed by up
@@ -104,9 +110,9 @@ charge is desired.
 objects after `retention_days` (30 by default). Enable it only when this module
 is the sole owner of the bucket lifecycle configuration. For shared logging
 buckets, leave it disabled and add the expiration rule to the Terraform module
-that owns the bucket. When lifecycle management is enabled, `path` must begin
-with a unique static prefix; the lifecycle rule uses the part before the first
-partition variable to select objects for expiration.
+that owns the bucket. `path` must begin with a unique static prefix and include
+at least one supported partition variable. The lifecycle rule uses the static
+part before the first partition variable to select objects for expiration.
 
 The destination bucket must allow `delivery.logs.amazonaws.com` to call
 `s3:PutObject`. AWS can append the required statement when the caller has
@@ -264,7 +270,7 @@ Explicit values supplied through `custom_error_responses` remain unchanged.
 | `distribution_hosted_zone_id` | Route 53 hosted zone id of the distribution (for alias records).      |
 | `origin_access_control_id`    | ID of the CloudFront Origin Access Control.                           |
 | `access_logs_delivery_arn`    | ARN of the standard logging delivery, or `null` when disabled.        |
-| `access_logs_s3_path`         | Configured S3 suffix path, or `null` when logging is disabled.        |
+| `access_logs_s3_path`         | Configured S3 object path template, or `null` when logging is disabled. |
 
 </details>
 
