@@ -18,7 +18,7 @@ Follows the same conventions as the `terraform-aws-vpc` and
 | Name      | Version   |
 |-----------|-----------|
 | terraform | >= 1.3.7  |
-| aws       | >= 5.9.0  |
+| aws       | >= 5.83.0 |
 
 > [!important]
 > CloudFront requires the ACM certificate to live in the `us-east-1` region.
@@ -34,12 +34,85 @@ module "frontend" {
   aliases             = ["app.tecso.coop"]
   acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/xxxxxxxx"
 
+  access_logs = {
+    bucket_arn              = "arn:aws:s3:::prd-tecso-cloudfront-logs"
+    path                    = "frontends/prd-tecso-app/{yyyy}/{MM}/{dd}/{HH}"
+    retention_days          = 30
+    output_format           = "w3c"
+    manage_bucket_lifecycle = true
+  }
+
   tags = {
     Jira    = "TDEVOPS-26"
     Project = "tecso"
   }
 }
 ```
+
+### CloudFront access logs
+
+The optional `access_logs` object enables CloudFront standard logging (v2) to
+an existing S3 bucket. Standard logging has no additional CloudFront charge,
+but normal S3 storage and request charges still apply. The log delivery
+resources are managed through the CloudWatch Logs API in `us-east-1`, so the
+AWS provider passed to this module must use that region when access logging is
+enabled.
+
+The default path is partitioned by distribution name, year, month, day, and
+hour:
+
+```text
+AWSLogs/<account-id>/CloudFront/frontends/<name>/<yyyy>/<MM>/<dd>/<HH>/
+```
+
+CloudFront can deliver several files per hour, depending on traffic. Files are
+usually delivered within one hour, but individual entries can be delayed by up
+to 24 hours. Existing objects are not moved when `path` changes.
+
+Supported `path` variables are:
+
+- `{DistributionId}` or `{distributionid}`
+- `{yyyy}`
+- `{MM}`
+- `{dd}`
+- `{HH}`
+- `{accountid}`
+
+Supported `output_format` values are:
+
+- `w3c` (default): the traditional CloudFront text format.
+- `json`: structured JSON output.
+- `plain`: plain text output.
+- `raw`: raw output.
+- `parquet`: columnar output for analytics.
+
+For example, use `output_format = "json"` for structured logs or keep
+`output_format = "w3c"` for the default CloudFront-compatible text format.
+Changing `output_format` replaces the log delivery destination because AWS
+does not allow updating the format in place. `parquet` incurs CloudWatch
+conversion charges; use `w3c`, `json`, `plain`, or `raw` when no conversion
+charge is desired.
+
+`manage_bucket_lifecycle = true` creates an S3 lifecycle rule that deletes log
+objects after `retention_days` (30 by default). Enable it only when this module
+is the sole owner of the bucket lifecycle configuration. For shared logging
+buckets, leave it disabled and add the expiration rule to the Terraform module
+that owns the bucket. When lifecycle management is enabled, `path` must begin
+with a unique static prefix; the lifecycle rule uses the part before the first
+partition variable to select objects for expiration.
+
+The destination bucket must allow `delivery.logs.amazonaws.com` to call
+`s3:PutObject`. AWS can append the required statement when the caller has
+`s3:GetBucketPolicy` and `s3:PutBucketPolicy`; otherwise, add the log-delivery
+statement to the bucket policy before enabling access logs. Use a dedicated log
+bucket instead of the frontend content bucket to avoid lifecycle and bucket
+policy ownership conflicts.
+
+References:
+
+- https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/standard-logging.html
+- https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/standard-logs-reference.html
+- https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-logs-infrastructure-V2-S3.html
 
 ### External DNS record
 
@@ -144,7 +217,7 @@ Explicit values supplied through `custom_error_responses` remain unchanged.
 <details>
 <summary>Variables</summary>
 
-| Variable                     | Description                                                                 | Values                                   | Default                                              |
+| Variable                     | Descripción                                                                 | Valores                                  | Default                                              |
 |------------------------------|-----------------------------------------------------------------------------|------------------------------------------|------------------------------------------------------|
 | `name`                       | Name used for the created resources (used as-is, no suffix appended).       | string - e.g. `prd-tecso-app`            | -                                                    |
 | `aliases`                    | Alternate domain names (CNAMEs) for the distribution.                       | list(string)                             | -                                                    |
@@ -165,6 +238,7 @@ Explicit values supplied through `custom_error_responses` remain unchanged.
 | `ordered_cache_behaviors`    | Ordered cache behaviors, evaluated in order (no defaults; all fields required). | list(object)                          | `[]`                                                 |
 | `geo_restriction`            | Geo restriction for the distribution.                                     | object `{ restriction_type, locations }` | `blacklist` / `["RU","CN","IN"]`                     |
 | `custom_error_responses`     | Custom error responses (SPA fallback).                                    | list(object)                             | 404 -> `/index.html` (200), ttl 1                    |
+| `access_logs`                | CloudFront standard logging v2 destination, path, format, and retention.   | object or `null`                         | `null`                                               |
 
 </details>
 
@@ -182,6 +256,8 @@ Explicit values supplied through `custom_error_responses` remain unchanged.
 | `distribution_domain_name`    | Distribution domain name (target for the external DNS record).        |
 | `distribution_hosted_zone_id` | Route 53 hosted zone id of the distribution (for alias records).      |
 | `origin_access_control_id`    | ID of the CloudFront Origin Access Control.                           |
+| `access_logs_delivery_arn`    | ARN of the standard logging delivery, or `null` when disabled.        |
+| `access_logs_s3_path`         | Configured S3 suffix path, or `null` when logging is disabled.        |
 
 </details>
 
@@ -192,6 +268,10 @@ Explicit values supplied through `custom_error_responses` remain unchanged.
 - Managed cache and origin request policies: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html
 - ACM certificate region requirement: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html
 - CloudFront custom error responses: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/creating-custom-error-pages.html
+- CloudFront standard logging v2: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/standard-logging.html
+- CloudFront standard logging reference: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/standard-logs-reference.html
+- CloudWatch Logs delivery to S3: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-logs-infrastructure-V2-S3.html
+- S3 Lifecycle expiration: https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lifecycle-mgmt.html
 - S3 missing-object response behavior: https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html
 
 ## License

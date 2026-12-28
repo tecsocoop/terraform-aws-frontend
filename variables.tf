@@ -150,3 +150,54 @@ variable "custom_error_responses" {
     },
   ]
 }
+
+variable "access_logs" {
+  description = "CloudFront standard logging (v2) configuration. Set to null to disable access logs."
+  type = object({
+    bucket_arn              = string
+    path                    = optional(string)
+    retention_days          = optional(number, 30)
+    output_format           = optional(string, "w3c")
+    manage_bucket_lifecycle = optional(bool, false)
+  })
+  default = null
+
+  validation {
+    condition = var.access_logs == null ? true : can(
+      regex("^arn:[^:]+:s3:::[^/]+$", var.access_logs.bucket_arn)
+    )
+    error_message = "access_logs.bucket_arn must be an S3 bucket ARN without an object path."
+  }
+
+  validation {
+    condition = var.access_logs == null ? true : (
+      var.access_logs.path == null ? true : (
+        length(trim(var.access_logs.path, "/")) >= 1 &&
+        length(trim(var.access_logs.path, "/")) <= 256
+      )
+    )
+    error_message = "access_logs.path must contain between 1 and 256 characters, excluding leading and trailing slashes."
+  }
+
+  validation {
+    condition = var.access_logs == null ? true : (
+      var.access_logs.manage_bucket_lifecycle && var.access_logs.path != null ?
+      !startswith(trim(var.access_logs.path, "/"), "{") :
+      true
+    )
+    error_message = "access_logs.path must start with a static prefix when manage_bucket_lifecycle is true."
+  }
+
+  validation {
+    condition     = var.access_logs == null ? true : var.access_logs.retention_days > 0
+    error_message = "access_logs.retention_days must be greater than zero."
+  }
+
+  validation {
+    condition = var.access_logs == null ? true : contains(
+      ["json", "plain", "w3c", "raw", "parquet"],
+      var.access_logs.output_format
+    )
+    error_message = "access_logs.output_format must be one of json, plain, w3c, raw, or parquet."
+  }
+}

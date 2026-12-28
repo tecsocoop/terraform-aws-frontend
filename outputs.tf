@@ -50,3 +50,13 @@ output "origin_access_control_id" {
   description = "ID of the CloudFront Origin Access Control"
   value       = aws_cloudfront_origin_access_control.frontend.id
 }
+
+output "access_logs_delivery_arn" {
+  description = "ARN of the CloudFront standard logging delivery, or null when access logging is disabled"
+  value       = try(aws_cloudwatch_log_delivery.cloudfront_access_logs[0].arn, null)
+}
+
+output "access_logs_s3_path" {
+  description = "Configured S3 suffix path for CloudFront access logs, or null when access logging is disabled"
+  value       = local.access_logs_path
+}
