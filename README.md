@@ -36,7 +36,7 @@ module "frontend" {
 
   access_logs = {
     bucket_arn              = "arn:aws:s3:::prd-tecso-cloudfront-logs"
-    path                    = "frontends/prd-tecso-app/{yyyy}/{MM}/{dd}/{HH}"
+    path                    = "dev/{distributionid}/{MM}/{dd}"
     retention_days          = 30
     output_format           = "w3c"
     manage_bucket_lifecycle = true
@@ -63,6 +63,13 @@ hour:
 
 ```text
 AWSLogs/<account-id>/CloudFront/frontends/<name>/<yyyy>/<MM>/<dd>/<HH>/
+```
+
+The main usage example overrides it with a per-environment and per-distribution
+path grouped by month and day:
+
+```text
+AWSLogs/<account-id>/CloudFront/dev/<distributionid>/<MM>/<dd>/
 ```
 
 CloudFront can deliver several files per hour, depending on traffic. Files are
