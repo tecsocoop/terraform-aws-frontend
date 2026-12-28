@@ -134,7 +134,7 @@ variable "geo_restriction" {
 }
 
 variable "custom_error_responses" {
-  description = "Custom error responses. Defaults return index.html with 200 for 403/404 so the SPA router can handle the route."
+  description = "Custom error responses. Defaults return index.html with 200 only for 404 so the SPA router can handle routes without masking genuine 403 responses."
   type = list(object({
     error_code            = number
     response_code         = optional(number)
@@ -142,12 +142,6 @@ variable "custom_error_responses" {
     error_caching_min_ttl = optional(number)
   }))
   default = [
-    {
-      error_code            = 403
-      response_code         = 200
-      response_page_path    = "/index.html"
-      error_caching_min_ttl = 1
-    },
     {
       error_code            = 404
       response_code         = 200

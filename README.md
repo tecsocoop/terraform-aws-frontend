@@ -125,6 +125,22 @@ module "frontend" {
 }
 ```
 
+### SPA routing and access-denied responses
+
+The module grants CloudFront `s3:ListBucket` on the bucket so Amazon S3 returns
+`404 Not Found` for missing objects instead of `403 Access Denied`. The default
+custom error response maps only `404` to `/index.html` with status `200`, which
+supports client-side SPA routes without masking genuine `403` responses such as
+geographic restrictions.
+
+Do not add a `403` to `200` custom error response unless masking every access-
+denied response is intentional. Doing so can make a blocked request return the
+SPA shell with status `200` while its JavaScript and CSS assets remain blocked.
+
+When upgrading from a release whose defaults mapped both `403` and `404` to
+`/index.html`, review the CloudFront distribution change before applying it.
+Explicit values supplied through `custom_error_responses` remain unchanged.
+
 <details>
 <summary>Variables</summary>
 
@@ -148,7 +164,7 @@ module "frontend" {
 | `custom_origins`             | Additional non-S3 custom origins.                                          | list(object)                             | `[]`                                                 |
 | `ordered_cache_behaviors`    | Ordered cache behaviors, evaluated in order (no defaults; all fields required). | list(object)                          | `[]`                                                 |
 | `geo_restriction`            | Geo restriction for the distribution.                                     | object `{ restriction_type, locations }` | `blacklist` / `["RU","CN","IN"]`                     |
-| `custom_error_responses`     | Custom error responses (SPA fallback).                                    | list(object)                             | 403 & 404 -> `/index.html` (200), ttl 1              |
+| `custom_error_responses`     | Custom error responses (SPA fallback).                                    | list(object)                             | 404 -> `/index.html` (200), ttl 1                    |
 
 </details>
 
@@ -175,6 +191,8 @@ module "frontend" {
 - Origin Access Control (OAC): https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html
 - Managed cache and origin request policies: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html
 - ACM certificate region requirement: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html
+- CloudFront custom error responses: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/creating-custom-error-pages.html
+- S3 missing-object response behavior: https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html
 
 ## License
 

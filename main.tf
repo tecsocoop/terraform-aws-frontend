@@ -54,6 +54,18 @@ resource "aws_s3_bucket_policy" "frontend" {
             "AWS:SourceArn" = aws_cloudfront_distribution.frontend.arn
           }
         }
+      },
+      {
+        Sid       = "AllowCloudFrontListBucket"
+        Effect    = "Allow"
+        Principal = { Service = "cloudfront.amazonaws.com" }
+        Action    = "s3:ListBucket"
+        Resource  = aws_s3_bucket.frontend.arn
+        Condition = {
+          StringEquals = {
+            "AWS:SourceArn" = aws_cloudfront_distribution.frontend.arn
+          }
+        }
       }
     ]
   })
@@ -129,9 +141,9 @@ resource "aws_cloudfront_distribution" "frontend" {
     }
   }
 
-  # Because CloudFront can only access files that exist in the bucket, and a
-  # nonexisting object request returns 403, a custom error page returns
-  # index.html with a 200 status code so the SPA router can do its job.
+  # CloudFront has s3:ListBucket permission so missing objects return 404.
+  # The default custom error response maps only 404 to index.html, preserving
+  # genuine 403 responses such as geographic access restrictions.
   dynamic "custom_error_response" {
     for_each = var.custom_error_responses
     content {
